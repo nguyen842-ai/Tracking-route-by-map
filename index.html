@@ -7,8 +7,8 @@
     
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 
     <style>
@@ -21,7 +21,7 @@
         
         #app-container { display: flex; height: 100vh; width: 100%; position: relative;}
         
-        /* ---------- BÊN TRÁI 40% ---------- */
+        /* ---------- BÊN TRÁI 30% ---------- */
         #left-panel {
             width: 30%; height: 100%;
             display: flex; flex-direction: column;
@@ -56,7 +56,7 @@
         
         #map { flex-grow: 1; width: 100%; background: #e2e8f0; z-index: 1; }
         
-        /* ---------- BÊN PHẢI 60% ---------- */
+        /* ---------- BÊN PHẢI 70% ---------- */
         #right-panel {
             width: 70%; height: 100%;
             padding: 20px; box-sizing: border-box;
@@ -308,7 +308,7 @@
             pageTitle: "Theo Dõi Đi Tuyến Nhân Viên", warningTitle: "Báo cáo chi tiết ghé thăm khách hàng",
             btnLoad: "📥 Tải Dữ Liệu", btnWeek: "📸 Báo Cáo Tuần", btnMapWeek: "🗺️ Bản Đồ Tuần",
             lblRoute: "1. Dữ liệu ghé thăm:", lblOrder: "2. Dữ liệu đơn hàng:",
-            statusEmpty: "(Chưa tải)", statusLoading: "⌛ Đang xử lý...", statusDone: "✅ Đã tải xong", statusError: "❌ Lỗi tải file",
+            statusEmpty: "(Chưa tải)", statusLoading: "⌛ Đang tải & giải nén...", statusDone: "✅ Đã tải xong", statusError: "❌ Lỗi tải file",
             filterTitle: "Bộ Lọc", lblArea: "Khu vực", optArea: "-- Chọn Khu vực --", lblNPP: "Đơn vị PP", optNPP: "-- Chọn NPP --", lblNV: "Nhân viên", optNV: "-- Chọn Nhân viên --", lblDay: "Thứ (Day)", optDay: "-- Chọn Thứ --",
             kpiHeader: "📊 Bảng Tổng Hợp Tuyến Đường", kpiCheckin: "Giờ Check-in (Thực tế)", kpiCheckout: "Giờ Check-out (Thực tế)", kpiTotalTime: "Tổng thời gian làm việc",
             kpiTotalVisit: "Số KH đã ghé thăm (Tổng)", kpiInRoute: "Trong tuyến:", kpiOutRoute: "Ngoại tuyến:", kpiOrdered: "Số KH lên đơn thành công", kpiWorkTime: "Thời gian làm việc với KH",
@@ -322,7 +322,7 @@
             pageTitle: "Employee Route Tracking", warningTitle: "Customer Visit Detail Report",
             btnLoad: "📥 Load Data", btnWeek: "📸 Weekly Report", btnMapWeek: "🗺️ Weekly Map",
             lblRoute: "1. Visit Data:", lblOrder: "2. Order Data:",
-            statusEmpty: "(Not loaded)", statusLoading: "⌛ Loading...", statusDone: "✅ Done", statusError: "❌ Fetch Error",
+            statusEmpty: "(Not loaded)", statusLoading: "⌛ Downloading & unzipping...", statusDone: "✅ Done", statusError: "❌ Fetch Error",
             filterTitle: "Filters", lblArea: "Area", optArea: "-- Select Area --", lblNPP: "Distributor", optNPP: "-- Select Distributor --", lblNV: "Employee", optNV: "-- Select Employee --", lblDay: "Day (Multi-select)", optDay: "-- Select Day --",
             kpiHeader: "📊 Route Summary Dashboard", kpiCheckin: "Check-in Time (Actual)", kpiCheckout: "Check-out Time (Actual)", kpiTotalTime: "Total Working Time",
             kpiTotalVisit: "Total Visited Customers", kpiInRoute: "In-route:", kpiOutRoute: "Out-of-route:", kpiOrdered: "Successful Cus Ordered", kpiWorkTime: "Time spent with Customers",
@@ -337,7 +337,6 @@
     let curLang = 'vi';
     let globalReportTime = ""; 
     let selectedDays = []; 
-
     let loadStatus = { route: 'idle', order: 'idle' };
 
     function renderStatusBadge(elId, statusKey) {
@@ -392,28 +391,26 @@
     const SUPABASE_ANON_KEY = 'sb_publishable_itZfZBVw7bxE184tGh7x8A_0_r-QB5p'; 
     const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     const BUCKET_NAME = 'mappingdata';
-    const FILE_ROUTE = 'map.xlsx';
-    const FILE_ORDER = 'dh.xlsx';
+    const FILE_ZIP = 'visit.zip';
     const HUB_URL = 'https://nguyen842-ai.github.io/Tong-hop-bao-cao/';
 
+    // Chỉ mục cột rút gọn trong map.json
     const COL = {
-        NPP: 2, NV: 6, THU: 11, STT_GHE: 12, LO_TRINH: 13, MA_KH: 14, TEN_KH: 15,
-        TIME_IN: 19, TIME_OUT: 20, TIME_TOTAL: 21, DS_DON_HANG: 22, LAT: 30, LNG: 31, AREA: 37
+        AREA: 0, NPP: 1, NV: 2, THU: 3, LO_TRINH: 4,
+        MA_KH: 5, TEN_KH: 6, TIME_IN: 7, TIME_OUT: 8,
+        DS_DON_HANG: 9, LAT: 10, LNG: 11
     };
-    let COL_EX2 = { MA_DON_HANG: 16, NGANH_HANG: 39, DOANH_SO: 34 };
 
     const colorMap = {
         'Thứ 2': '#22c55e', 'Thứ 3': '#ef4444', 'Thứ 4': '#a855f7', 'Thứ 5': '#eab308', 'Thứ 6': '#000000', 'Thứ 7': '#3b82f6', 'Chủ nhật': '#f97316'
     };
 
-    let rawRouteData = []; let rawOrderData = []; let categoryList = []; 
+    let rawRouteData = [];
+    let orderMap = {};     // { "PO001": { "0": 1500000, "2": 320000 } }
+    let categoryList = []; // ["Ngành A", "Ngành B", ...]
 
     const map = L.map('map').setView([10.8231, 106.6297], 10);
     L.tileLayer('https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=cb1_2tyt_1_afa9eaf789f617b22b57e86b').addTo(map);
-
-    // ============================================
-    // ĐÃ THÊM BIẾN ROUTELAYER VÀO ĐÂY GIÚP BẠN
-    // ============================================
     const routeLayer = L.featureGroup().addTo(map);
 
     const selArea = document.getElementById('sel-area');
@@ -423,14 +420,21 @@
     const btnDlWeek = document.getElementById('btn-dl-week'); 
     const btnDlMapWeek = document.getElementById('btn-dl-map-week');
 
-    // ============================================
-    // ĐÃ THÊM HÀM RESETDASHBOARD VÀO ĐÂY GIÚP BẠN
-    // ============================================
     function resetDashboard() {
         dashboard.style.display = 'none';
         if (typeof routeLayer !== 'undefined') {
             routeLayer.clearLayers();
         }
+    }
+
+    function findZipEntry(zip, fileName) {
+        const lower = fileName.toLowerCase();
+        if (zip.file(fileName)) return zip.file(fileName);
+        const matchKey = Object.keys(zip.files).find(k => {
+            const name = k.toLowerCase();
+            return !zip.files[k].dir && (name === lower || name.endsWith('/' + lower));
+        });
+        return matchKey ? zip.files[matchKey] : null;
     }
 
     async function loadDataFromSupabase() {
@@ -449,62 +453,44 @@
                 return;
             }
 
-            const { data: signedUrls, error } = await supabaseClient.storage
+            const { data: signedData, error } = await supabaseClient.storage
                 .from(BUCKET_NAME)
-                .createSignedUrls([FILE_ROUTE, FILE_ORDER], 60);
+                .createSignedUrl(FILE_ZIP, 60);
 
-            if (error || !signedUrls || signedUrls.length < 2) {
-                throw new Error("Không có quyền tải file từ hệ thống!");
+            if (error || !signedData || !signedData.signedUrl) {
+                throw new Error("Không có quyền tải file visit.zip từ hệ thống!");
             }
 
-            const urlRouteSigned = signedUrls.find(u => u.path === FILE_ROUTE).signedUrl;
-            const urlOrderSigned = signedUrls.find(u => u.path === FILE_ORDER).signedUrl;
+            const resZip = await fetch(signedData.signedUrl);
+            if (!resZip.ok) throw new Error("Lỗi tải file visit.zip (HTTP " + resZip.status + ")");
 
-            let resRoute = await fetch(urlRouteSigned);
-            if (!resRoute.ok) throw new Error("Lỗi tải file Route");
-            let arrRoute = await resRoute.arrayBuffer();
-            let wbRoute = XLSX.read(arrRoute, {type: 'array'});
-            let jsonRoute = XLSX.utils.sheet_to_json(wbRoute.Sheets[wbRoute.SheetNames[0]], {header: 1});
-            
-            if (jsonRoute.length > 1 && jsonRoute[1][4] !== undefined) {
-                globalReportTime = jsonRoute[1][4];
-                document.getElementById('report-time').innerText = langData[curLang].lblTime + globalReportTime;
-            } else {
-                document.getElementById('report-time').innerText = "";
-            }
+            const zipBuffer = await resZip.arrayBuffer();
+            const zip = await JSZip.loadAsync(zipBuffer);
 
-            rawRouteData = jsonRoute.filter(row => row[COL.AREA] && row[COL.NPP] && row[COL.NV] && !isNaN(parseInt(row[0])));
+            const entryRoute = findZipEntry(zip, 'map.json');
+            const entryOrder = findZipEntry(zip, 'dh.json');
+
+            if (!entryRoute) throw new Error("Không tìm thấy map.json trong visit.zip");
+            if (!entryOrder) throw new Error("Không tìm thấy dh.json trong visit.zip");
+
+            // Giải nén song song cả 2 file JSON trong bộ nhớ
+            const [routeText, orderText] = await Promise.all([
+                entryRoute.async('string'),
+                entryOrder.async('string')
+            ]);
+
+            const dataRoute = JSON.parse(routeText);
+            globalReportTime = dataRoute.t || "";
+            document.getElementById('report-time').innerText = globalReportTime
+                ? (langData[curLang].lblTime + globalReportTime)
+                : "";
+            rawRouteData = dataRoute.r || [];
             loadStatus.route = 'done';
             refreshStatusBadges();
 
-            let resOrder = await fetch(urlOrderSigned);
-            if (!resOrder.ok) throw new Error("Lỗi tải file Order");
-            let arrOrder = await resOrder.arrayBuffer();
-            let wbOrder = XLSX.read(arrOrder, {type: 'array'});
-            rawOrderData = XLSX.utils.sheet_to_json(wbOrder.Sheets[wbOrder.SheetNames[0]], {header: 1});
-            
-            let colPO = -1, colCat = -1, colSales = -1;
-            for (let i = 0; i < Math.min(100, rawOrderData.length); i++) {
-                let row = rawOrderData[i];
-                if(!row) continue;
-                for (let j = 0; j < row.length; j++) {
-                    let cellVal = String(row[j] || '').toLowerCase().replace(/\s+/g, ' ').trim();
-                    if (cellVal.includes('mã đơn đặt hàng')) colPO = j;
-                    if (cellVal.includes('ngành hàng')) colCat = j;
-                    if (cellVal.includes('chưa vat')) colSales = j;
-                }
-            }
-
-            if (colPO !== -1) COL_EX2.MA_DON_HANG = colPO;
-            if (colCat !== -1) COL_EX2.NGANH_HANG = colCat;
-            if (colSales !== -1) COL_EX2.DOANH_SO = colSales;
-
-            let cats = rawOrderData.map(row => row[COL_EX2.NGANH_HANG]).filter(Boolean);
-            categoryList = [...new Set(cats)].filter(c => {
-                let strC = String(c).toLowerCase().replace(/\s+/g, ' ').trim();
-                return !strC.includes("ngành hàng") && !strC.includes("nhóm hàng") && !strC.includes("loại hàng") && !strC.includes("category");
-            });
-            
+            const dataOrder = JSON.parse(orderText);
+            categoryList = dataOrder.cats || [];
+            orderMap = dataOrder.orders || {};
             loadStatus.order = 'done';
             refreshStatusBadges();
             
@@ -515,7 +501,7 @@
             if (loadStatus.route === 'loading') loadStatus.route = 'error';
             if (loadStatus.order === 'loading') loadStatus.order = 'error';
             refreshStatusBadges();
-            alert("Lỗi tải dữ liệu. Vui lòng kiểm tra lại quyền truy cập hoặc đăng nhập lại.");
+            alert("Lỗi tải dữ liệu: " + (err.message || "Vui lòng kiểm tra file visit.zip trên Supabase hoặc đăng nhập lại."));
         } finally {
             btn.disabled = false;
         }
@@ -735,12 +721,8 @@
 
         data.forEach(r => {
             let loTrinh = (r[COL.LO_TRINH] || '').toString().toLowerCase();
-            
-            if(loTrinh.includes('trong') || loTrinh.includes('in')) {
-                inRouteCount++;
-            } else {
-                outRouteCount++;
-            }
+            if(loTrinh.includes('trong') || loTrinh.includes('in')) inRouteCount++;
+            else outRouteCount++;
             
             let timeIn = r[COL.TIME_IN] || '';
             let timeOut = r[COL.TIME_OUT] || '';
@@ -766,31 +748,27 @@
         const tbody = document.getElementById('table-body');
         const tfoot = document.getElementById('table-foot');
 
-        let activeCategories = [];
-        let categoryHasSalesMap = {};
-        categoryList.forEach(cat => { categoryHasSalesMap[cat] = false; });
+        let activeCatIndicesSet = new Set();
 
         data.forEach(row => {
             let dsDonHangStr = String(row[COL.DS_DON_HANG] || '').toUpperCase().trim();
-            if(dsDonHangStr.includes('PO') && rawOrderData.length > 0) {
+            if(dsDonHangStr.includes('PO')) {
                 let listPO = dsDonHangStr.split(/[\n,;]+/).map(s => s.trim()).filter(Boolean); 
                 listPO.forEach(po => {
-                    let orderRows = rawOrderData.filter(or => String(or[COL_EX2.MA_DON_HANG]).toUpperCase().trim() === po);
-                    orderRows.forEach(or => {
-                        let cat = or[COL_EX2.NGANH_HANG];
-                        if (categoryList.includes(cat)) {
-                            let valStr = String(or[COL_EX2.DOANH_SO]).replace(/,/g, '');
-                            if ((parseFloat(valStr) || 0) > 0) categoryHasSalesMap[cat] = true;
+                    let salesObj = orderMap[po];
+                    if (salesObj) {
+                        for (let catIdxStr in salesObj) {
+                            if (salesObj[catIdxStr] > 0) activeCatIndicesSet.add(Number(catIdxStr));
                         }
-                    });
+                    }
                 });
             }
         });
 
-        activeCategories = categoryList.filter(cat => categoryHasSalesMap[cat] === true);
+        let activeCatIndices = Array.from(activeCatIndicesSet).sort((a, b) => a - b);
+        let activeCategories = activeCatIndices.map(idx => categoryList[idx]);
 
         let lang = langData[curLang];
-        // Bổ sung cột "Loại Tuyến" vào Bảng Chi Tiết
         let row1_HTML = `
             <th rowspan="2" class="route-th">${lang.thDay}</th>
             <th rowspan="2" class="route-th">${lang.thCode}</th>
@@ -836,23 +814,24 @@
             let rowTotalSales = 0; 
 
             let dsDonHangStr = String(row[COL.DS_DON_HANG] || '').toUpperCase().trim();
-            if(dsDonHangStr.includes('PO') && rawOrderData.length > 0) {
+            if(dsDonHangStr.includes('PO')) {
                 let listPO = dsDonHangStr.split(/[\n,;]+/).map(s => s.trim()).filter(Boolean); 
                 listPO.forEach(po => {
-                    let orderRows = rawOrderData.filter(or => String(or[COL_EX2.MA_DON_HANG]).toUpperCase().trim() === po);
-                    orderRows.forEach(or => {
-                        let catIdx = activeCategories.indexOf(or[COL_EX2.NGANH_HANG]);
-                        if(catIdx >= 0) {
-                            let valStr = String(or[COL_EX2.DOANH_SO]).replace(/,/g, '');
-                            let val = parseFloat(valStr) || 0;
-                            salesByCat[catIdx] += val; catTotals[catIdx] += val;
-                            rowTotalSales += val; grandTotalSalesAll += val;
-                        }
-                    });
+                    let salesObj = orderMap[po];
+                    if (salesObj) {
+                        activeCatIndices.forEach((catIdx, colPos) => {
+                            let val = salesObj[catIdx] || 0;
+                            if (val !== 0) {
+                                salesByCat[colPos] += val;
+                                catTotals[colPos] += val;
+                                rowTotalSales += val;
+                                grandTotalSalesAll += val;
+                            }
+                        });
+                    }
                 });
             }
 
-            // Logic phân loại Trong tuyến / Ngoại tuyến
             let loTrinhText = (row[COL.LO_TRINH] || '').toString().toLowerCase();
             let isTrongTuyen = loTrinhText.includes('trong') || loTrinhText.includes('in');
             let routeLabel = isTrongTuyen 
@@ -877,7 +856,6 @@
             tbody.appendChild(tr);
         });
 
-        // Điều chỉnh lại colspan từ 5 thành 6 vì đã chèn thêm cột Loại Tuyến
         let grandTotalHTML = `
             <td colspan="6" style="text-align:right; font-size:14px;"><b>${lang.thGrandTotal}</b></td>
             <td class="num-right" style="color:#1e40af; font-size:14px;"><b>${formatNum(totalDist)} ${lang.unitKm}</b></td>
@@ -914,28 +892,19 @@
             days.forEach(day => {
                 let dayData = empData.filter(r => r[COL.THU] === day);
                 if (dayData.length > 0) {
-                    
-                    let minIn = Infinity;
-                    let maxOut = -Infinity;
-                    let checkIn = '--';
-                    let checkOut = '--';
+                    let minIn = Infinity, maxOut = -Infinity;
+                    let checkIn = '--', checkOut = '--';
 
                     dayData.forEach(r => {
-                        let tInStr = r[COL.TIME_IN];
-                        let tOutStr = r[COL.TIME_OUT];
-                        let tIn = timeStrToMinutes(tInStr);
-                        let tOut = timeStrToMinutes(tOutStr);
-                        
+                        let tInStr = r[COL.TIME_IN], tOutStr = r[COL.TIME_OUT];
+                        let tIn = timeStrToMinutes(tInStr), tOut = timeStrToMinutes(tOutStr);
                         if (tIn > 0 && tIn < minIn) { minIn = tIn; checkIn = tInStr; }
                         if (tOut > 0 && tOut > maxOut) { maxOut = tOut; checkOut = tOutStr; }
                     });
 
                     dayData.sort((a, b) => timeStrToMinutes(a[COL.TIME_IN]) - timeStrToMinutes(b[COL.TIME_IN]));
                     
-                    let visited = dayData.length;
-                    let ordered = 0;
-                    let daySales = 0;
-                    let dayDist = 0;
+                    let visited = dayData.length, ordered = 0, daySales = 0, dayDist = 0;
 
                     for(let i=0; i<dayData.length-1; i++) {
                         dayDist += getHaversine14(dayData[i][COL.LAT], dayData[i][COL.LNG], dayData[i+1][COL.LAT], dayData[i+1][COL.LNG]);
@@ -943,15 +912,16 @@
 
                     dayData.forEach(r => {
                         let dsDonHangStr = String(r[COL.DS_DON_HANG] || '').toUpperCase().trim();
-                        if(dsDonHangStr.includes('PO') && rawOrderData.length > 0) {
+                        if(dsDonHangStr.includes('PO')) {
                             ordered++;
                             let listPO = dsDonHangStr.split(/[\n,;]+/).map(s => s.trim()).filter(Boolean);
                             listPO.forEach(po => {
-                                let orderRows = rawOrderData.filter(or => String(or[COL_EX2.MA_DON_HANG]).toUpperCase().trim() === po);
-                                orderRows.forEach(or => {
-                                    let valStr = String(or[COL_EX2.DOANH_SO]).replace(/,/g, '');
-                                    daySales += parseFloat(valStr) || 0;
-                                });
+                                let salesObj = orderMap[po];
+                                if (salesObj) {
+                                    for (let catIdxStr in salesObj) {
+                                        daySales += salesObj[catIdxStr] || 0;
+                                    }
+                                }
                             });
                         }
                     });
